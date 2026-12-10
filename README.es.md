@@ -33,7 +33,7 @@ Todo se hace en tu ordenador. Sin WhatsApp Business, sin betas y sin servidores 
   - **Video con sonido**: usa el audio original del video (MP4, MOV, WebM, MKV…).
   - **Imagen + audio**: una foto o un PNG transparente con el sonido que quieras, o grabado con el micrófono.
   - **GIF + otro audio**: cambia el sonido de una animación y elige cómo encajar las duraciones (repetir, congelar el último cuadro, cortar al audio o dejarlas como están).
-- **Sácalo de YouTube**: pega un enlace y obtén el video en MP4 o solo su sonido en MP3, si quieres solo un tramo. Va directo a tu sticker y además puedes guardar el archivo (necesita [yt-dlp](https://github.com/yt-dlp/yt-dlp)).
+- **Sácalo de YouTube, TikTok o Instagram Reels**: pega un enlace y obtén el video en MP4 o solo su sonido en MP3, si quieres solo un tramo. Va directo a tu sticker y además puedes guardar el archivo (necesita [yt-dlp](https://github.com/yt-dlp/yt-dlp)).
 - **Recorta el tramo exacto** arrastrando sobre la línea de tiempo, guiándote por la forma de onda del audio, y ajusta el **encuadre** (completo, recortar centro, arriba, abajo…) viendo el resultado al momento.
 - **Escúchalo antes de enviarlo** en una vista previa que imita el chat de WhatsApp.
 - **Envíalo con un clic** a tu propio chat, a un contacto, a un grupo o a cualquier número.
@@ -56,7 +56,7 @@ Todo se hace en tu ordenador. Sin WhatsApp Business, sin betas y sin servidores 
 | **[Node.js](https://nodejs.org/)** | 22 o superior (probado con 24) | Ejecutar la aplicación |
 | **[FFmpeg](https://ffmpeg.org/download.html)** | Cualquier versión reciente con `libwebp` y `libopus` | Convertir video, imagen y audio |
 | **WhatsApp** en el móvil | — | Vincular tu cuenta (como WhatsApp Web) |
-| **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** *(opcional)* | Mantenlo actualizado | Solo para la herramienta de YouTube. `winget install -e --id yt-dlp.yt-dlp`, `brew install yt-dlp` o `pipx install yt-dlp` |
+| **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** *(opcional)* | Mantenlo actualizado | Solo para descargar de YouTube, TikTok o Instagram. `winget install -e --id yt-dlp.yt-dlp`, `brew install yt-dlp` o `pipx install yt-dlp` |
 
 ### Descargar
 
@@ -145,9 +145,9 @@ Instálalo (`winget install -e --id Gyan.FFmpeg`, `brew install ffmpeg` o `sudo 
 </details>
 
 <details>
-<summary><b>Falla la descarga de YouTube</b></summary>
+<summary><b>Falla la descarga de YouTube, TikTok o Instagram</b></summary>
 
-YouTube cambia a menudo y las versiones antiguas de yt-dlp dejan de funcionar. Actualízalo: `winget upgrade yt-dlp.yt-dlp` (Windows), `brew upgrade yt-dlp` (macOS) o `pipx upgrade yt-dlp` (Linux). Los videos privados, con restricción de edad o en directo no se pueden descargar.
+Estos sitios cambian a menudo y las versiones antiguas de yt-dlp dejan de funcionar. Actualízalo: `winget upgrade yt-dlp.yt-dlp` (Windows), `brew upgrade yt-dlp` (macOS) o `pipx upgrade yt-dlp` (Linux). Los videos privados, con restricción de edad o en directo no se pueden descargar. SoundStick nunca usa tus cuentas, así que tampoco funcionan los de TikTok o Instagram que piden iniciar sesión, e Instagram puede limitarte un rato tras varias descargas.
 </details>
 
 <details>
@@ -209,7 +209,7 @@ La interfaz usa esta API, que también puedes usar desde tus propios scripts (so
 | `POST` | `/api/whatsapp/refresh-groups` | Volver a sincronizar los grupos |
 | `GET` | `/api/whatsapp/chats` | Lista de chats |
 | `POST` | `/api/media/probe` | Analizar un archivo con `ffprobe` y obtener su forma de onda (multipart, campo `file`) |
-| `POST` | `/api/youtube/download` | Descargar de YouTube. Cuerpo: `{ "url": "…", "format": "mp3" \| "mp4", "start": "0:10", "end": "0:20" }` (tiempos opcionales). Devuelve el archivo |
+| `POST` | `/api/download` | Descargar de YouTube, TikTok o Instagram. Cuerpo: `{ "url": "…", "format": "mp3" \| "mp4", "start": "0:10", "end": "0:20" }` (tiempos opcionales). Devuelve el archivo |
 | `POST` | `/api/stickers/build` | Crear un sticker (multipart: `visual`, `audio` opcional, `options` en JSON) |
 | `GET` | `/api/stickers` | Biblioteca |
 | `GET` | `/api/stickers/:id/webp` · `/ogg` | Servir el archivo (`?download=1` para descargarlo) |
@@ -244,7 +244,7 @@ Las pruebas usan una carpeta de datos temporal y nunca tocan tu `data/` ni se co
 > **No queremos tus datos.** SoundStick no tiene servidores, cuentas, anuncios ni analíticas. No guardamos tu sesión de WhatsApp, tus contactos, tus mensajes, tus imágenes ni tus audios. No podemos verlos aunque quisiéramos, porque nunca nos llegan.
 
 - **Todo es local.** Tus archivos se procesan en tu ordenador. Lo único que sale es el sticker que decides enviar, y va directamente a WhatsApp, cifrado de extremo a extremo.
-- **Las únicas conexiones** que hace la app son a los servidores de WhatsApp (para vincular y enviar), a GitHub, para consultar el número de versión actual de WhatsApp Web, y a YouTube, solo cuando usas su herramienta. Nada más: hasta la tipografía va incluida, así que no hay llamadas a Google Fonts ni a ningún CDN.
+- **Las únicas conexiones** que hace la app son a los servidores de WhatsApp (para vincular y enviar), a GitHub, para consultar el número de versión actual de WhatsApp Web, y a YouTube, TikTok o Instagram, solo cuando descargas un video de ahí. Nada más: hasta la tipografía va incluida, así que no hay llamadas a Google Fonts ni a ningún CDN.
 - **Tu sesión se queda en `data/`.** Esa carpeta guarda las claves de tu dispositivo vinculado, tus contactos y tu biblioteca. Está excluida de Git: **no la compartas nunca**. Quien tenga esa carpeta puede usar tu WhatsApp.
 - **Solo accesible desde tu equipo.** El servidor escucha en `127.0.0.1` y rechaza peticiones de otras webs (protección CSRF y contra DNS rebinding).
 - Puedes desvincular el ordenador en cualquier momento desde la app o desde el móvil.
@@ -254,7 +254,7 @@ Las pruebas usan una carpeta de datos temporal y nunca tocan tu `data/` ni se co
 Proyecto independiente, **sin relación con WhatsApp ni con Meta**. Usa [Baileys](https://github.com/WhiskeySockets/Baileys), un cliente no oficial de WhatsApp, y un formato de mensaje no documentado que puede cambiar en cualquier momento. Usar clientes no oficiales va en contra de los términos de servicio de WhatsApp y, en casos de abuso, puede llevar a la suspensión de la cuenta. Úsalo con moderación, para uso personal, y nunca para spam o envíos masivos.
 
 - **Tú eres responsable de lo que creas y envías.** Usa solo videos, imágenes y audios sobre los que tengas derechos o permiso, y respeta a quien recibe tus stickers.
-- **La herramienta de YouTube es para contenido que tengas derecho a usar** (tus propios videos, Creative Commons, dominio público…). Descargar de YouTube puede ir contra sus condiciones de uso; respétalas, igual que los derechos de autor.
+- **La herramienta de descarga es para contenido que tengas derecho a usar** (tus propios videos, Creative Commons, dominio público…). Descargar de YouTube, TikTok o Instagram puede ir contra sus condiciones de uso; respétalas, igual que los derechos de autor.
 - **Se ofrece tal cual, sin garantías.** El autor no se hace responsable de bloqueos de cuentas, pérdidas de datos ni de ningún otro problema derivado de su uso (consulta la [licencia](LICENSE)).
 - «WhatsApp» es una marca de WhatsApp LLC. Se menciona solo para describir con qué es compatible esta herramienta.
 

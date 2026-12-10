@@ -1021,7 +1021,7 @@
       routeFile(file);
       return;
     }
-    // Un enlace de YouTube pegado en cualquier parte abre la herramienta con él
+    // Un enlace de video pegado en cualquier parte abre la herramienta con él
     const text = e.clipboardData?.getData('text') || '';
     if (YT_LINK.test(text.trim())) {
       e.preventDefault();
@@ -1157,9 +1157,9 @@
   $('volume').addEventListener('input', renderVolume);
 
   // =========================================================================
-  // Herramienta: descargar de YouTube (MP4 / MP3)
+  // Herramienta: descargar de YouTube, TikTok o Instagram (MP4 / MP3)
   // =========================================================================
-  const YT_LINK = /^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\/\S+$/i;
+  const YT_LINK = /^https?:\/\/((www\.|m\.|music\.)?(youtube\.com|youtu\.be)|(www\.|vm\.|vt\.)?tiktok\.com|(www\.)?instagram\.com)\/\S+$/i;
   let ytSaveUrl = null;
 
   function setYtProgress(pct, label) {
@@ -1184,7 +1184,7 @@
     $('ytProgress').classList.remove('hidden');
     setYtProgress(2, t('yt.starting'));
     try {
-      const res = await fetch('/api/youtube/download', {
+      const res = await fetch('/api/download', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url, format, start: $('ytStart').value, end: $('ytEnd').value, progressId: state.yt.id })
@@ -1196,7 +1196,7 @@
       }
       $('ytMissing').classList.add('hidden');
       const blob = await res.blob();
-      const name = decodeURIComponent(res.headers.get('X-File-Name') || `youtube.${format}`);
+      const name = decodeURIComponent(res.headers.get('X-File-Name') || `video.${format}`);
       const file = new File([blob], name, { type: format === 'mp3' ? 'audio/mpeg' : 'video/mp4' });
 
       if (ytSaveUrl) URL.revokeObjectURL(ytSaveUrl);

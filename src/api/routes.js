@@ -14,7 +14,7 @@ import {
 import { checkFfmpeg, probeMedia } from '../media/ffmpeg.js';
 import { buildSoundSticker } from '../media/builder.js';
 import { computeWaveform } from '../media/audio.js';
-import { checkYtDlp, downloadFromYoutube, normalizeYoutubeUrl, parseTimestamp } from '../media/youtube.js';
+import { checkYtDlp, downloadVideo, parseTimestamp, parseVideoUrl } from '../media/download.js';
 import { tr } from '../i18n.js';
 
 const MIME = Object.freeze({
@@ -269,7 +269,7 @@ export function createRequestHandler({ whatsapp, library }) {
     if (!cachedYtDlp?.ok) cachedYtDlp = await checkYtDlp();
     return cachedYtDlp;
   };
-  let youtubeBusy = false;
+  let downloadBusy = false;
 
   const broadcast = (event, payload) => {
     const chunk = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
@@ -448,11 +448,13 @@ export function createRequestHandler({ whatsapp, library }) {
       }
     }
 
-    // -------- Descarga desde YouTube (MP3 / MP4) --------
-    if (method === 'POST' && pathname === '/api/youtube/download') {
+    // -------- Descarga desde YouTube, TikTok o Instagram (MP3 / MP4) --------
+    if (method === 'POST' && pathname === '/api/download') {
       const body = await readJsonBody(req);
-      const url = normalizeYoutubeUrl(body.url);
-      if (!url) throw httpError(400, tr('Eso no parece un enlace de YouTube.', 'That doesn’t look like a YouTube link.'));
+      const video = parseVideoUrl(body.url);
+      if (!video) {
+        throw httpError(400, tr('Eso no parece un enlace a un video de YouTube, TikTok o Instagram.', 'That doesn’t look like a link to a YouTube, TikTok or Instagram video.'));
+      }
       const format = body.format === 'mp3' ? 'mp3' : 'mp4';
       const start = parseTimestamp(body.start);
       const end = parseTimestamp(body.end);
@@ -462,17 +464,17 @@ export function createRequestHandler({ whatsapp, library }) {
       if (!(await getYtDlpInfo()).ok) {
         throw httpError(501, tr('yt-dlp no está instalado.', 'yt-dlp is not installed.'));
       }
-      if (youtubeBusy) throw httpError(409, tr('Ya hay una descarga en curso.', 'A download is already in progress.'));
+      if (downloadBusy) throw httpError(409, tr('Ya hay una descarga en curso.', 'A download is already in progress.'));
 
-      youtubeBusy = true;
+      downloadBusy = true;
       ensureDataDirs();
       const outDir = path.join(TMP_DIR, `yt_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
       fs.mkdirSync(outDir, { recursive: true });
       const cleanup = () => fs.rmSync(outDir, { recursive: true, force: true });
       const progressId = typeof body.progressId === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(body.progressId) ? body.progressId : null;
       try {
-        const result = await downloadFromYoutube({
-          url,
+        const result = await downloadVideo({
+          ...video,
           format,
           start,
           end,
@@ -496,7 +498,7 @@ export function createRequestHandler({ whatsapp, library }) {
         cleanup();
         throw err;
       } finally {
-        youtubeBusy = false;
+        downloadBusy = false;
       }
       return;
     }

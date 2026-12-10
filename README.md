@@ -33,7 +33,7 @@ Everything runs on your computer. No WhatsApp Business, no betas, no third-party
   - **Video with sound**: uses the video's own audio (MP4, MOV, WebM, MKV…).
   - **Image + audio**: a photo or transparent PNG with any sound you like, or one recorded with your microphone.
   - **GIF + other audio**: replace an animation's sound and choose how to match the lengths (loop, hold the last frame, cut to the audio, or leave both as they are).
-- **Grab it from YouTube**: paste a link and get the video as MP4 or just its sound as MP3, optionally only a segment. It drops straight into your sticker, and you can also save the file (needs [yt-dlp](https://github.com/yt-dlp/yt-dlp)).
+- **Grab it from YouTube, TikTok or Instagram Reels**: paste a link and get the video as MP4 or just its sound as MP3, optionally only a segment. It drops straight into your sticker, and you can also save the file (needs [yt-dlp](https://github.com/yt-dlp/yt-dlp)).
 - **Trim the exact segment** by dragging on the timeline, with the audio's waveform to guide you, and pick the **framing** (whole, crop center, top, bottom…) with a live preview.
 - **Listen before sending** in a preview that looks like a WhatsApp chat.
 - **Send it in one click** to your own chat, a contact, a group, or any phone number.
@@ -56,7 +56,7 @@ Everything runs on your computer. No WhatsApp Business, no betas, no third-party
 | **[Node.js](https://nodejs.org/)** | 22 or later (tested with 24) | Runs the app |
 | **[FFmpeg](https://ffmpeg.org/download.html)** | Any recent build with `libwebp` and `libopus` | Converts video, images and audio |
 | **WhatsApp** on your phone | — | Links your account (like WhatsApp Web) |
-| **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** *(optional)* | Keep it up to date | Only for the YouTube tool. `winget install -e --id yt-dlp.yt-dlp`, `brew install yt-dlp` or `pipx install yt-dlp` |
+| **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** *(optional)* | Keep it up to date | Only for downloading from YouTube, TikTok or Instagram. `winget install -e --id yt-dlp.yt-dlp`, `brew install yt-dlp` or `pipx install yt-dlp` |
 
 ### Download
 
@@ -145,9 +145,9 @@ Install it (`winget install -e --id Gyan.FFmpeg`, `brew install ffmpeg` or `sudo
 </details>
 
 <details>
-<summary><b>The YouTube download fails</b></summary>
+<summary><b>The YouTube, TikTok or Instagram download fails</b></summary>
 
-YouTube changes often and old versions of yt-dlp stop working. Update it: `winget upgrade yt-dlp.yt-dlp` (Windows), `brew upgrade yt-dlp` (macOS) or `pipx upgrade yt-dlp` (Linux). Private, age-restricted and live videos can't be downloaded.
+These sites change often and old versions of yt-dlp stop working. Update it: `winget upgrade yt-dlp.yt-dlp` (Windows), `brew upgrade yt-dlp` (macOS) or `pipx upgrade yt-dlp` (Linux). Private, age-restricted and live videos can't be downloaded. SoundStick never uses your accounts, so TikTok and Instagram videos that require logging in won't work either, and Instagram may limit you for a while after several downloads.
 </details>
 
 <details>
@@ -209,7 +209,7 @@ The interface uses this API, and you can call it from your own scripts too (only
 | `POST` | `/api/whatsapp/refresh-groups` | Re-sync groups |
 | `GET` | `/api/whatsapp/chats` | Chat list |
 | `POST` | `/api/media/probe` | Analyze a file with `ffprobe` and get its waveform (multipart, field `file`) |
-| `POST` | `/api/youtube/download` | Download from YouTube. Body: `{ "url": "…", "format": "mp3" \| "mp4", "start": "0:10", "end": "0:20" }` (times optional). Returns the file |
+| `POST` | `/api/download` | Download from YouTube, TikTok or Instagram. Body: `{ "url": "…", "format": "mp3" \| "mp4", "start": "0:10", "end": "0:20" }` (times optional). Returns the file |
 | `POST` | `/api/stickers/build` | Create a sticker (multipart: `visual`, optional `audio`, JSON `options`) |
 | `GET` | `/api/stickers` | Library |
 | `GET` | `/api/stickers/:id/webp` · `/ogg` | Serve the file (`?download=1` to download it) |
@@ -244,7 +244,7 @@ Tests use a temporary data folder and never touch your `data/` or connect to Wha
 > **We don't want your data.** SoundStick has no servers, accounts, ads or analytics. We don't store your WhatsApp session, contacts, messages, images or audio. We couldn't see them even if we wanted to, because they never reach us.
 
 - **Everything is local.** Your files are processed on your computer. The only thing that leaves it is the sticker you choose to send, and it goes straight to WhatsApp, end-to-end encrypted.
-- **The only connections** the app makes are to WhatsApp's servers (to link and send), to GitHub, to look up the current WhatsApp Web version number, and to YouTube, only when you use the YouTube tool. Nothing else: even the font is bundled, so there are no calls to Google Fonts or any CDN.
+- **The only connections** the app makes are to WhatsApp's servers (to link and send), to GitHub, to look up the current WhatsApp Web version number, and to YouTube, TikTok or Instagram, only when you download a video from them. Nothing else: even the font is bundled, so there are no calls to Google Fonts or any CDN.
 - **Your session stays in `data/`.** That folder holds your linked device's keys, your contacts and your library. It's excluded from Git: **never share it**. Anyone with that folder can use your WhatsApp.
 - **Only reachable from your computer.** The server listens on `127.0.0.1` and rejects requests from other websites (CSRF and DNS rebinding protection).
 - You can unlink your computer at any time from the app or from your phone.
@@ -254,7 +254,7 @@ Tests use a temporary data folder and never touch your `data/` or connect to Wha
 Independent project, **not affiliated with WhatsApp or Meta**. It uses [Baileys](https://github.com/WhiskeySockets/Baileys), an unofficial WhatsApp client, and an undocumented message format that may change at any time. Using unofficial clients is against WhatsApp's terms of service and, in cases of abuse, can lead to account suspension. Use it in moderation, for personal use, and never for spam or bulk messaging.
 
 - **You're responsible for what you create and send.** Only use videos, images and audio you own or have permission to use, and be respectful to the people who receive your stickers.
-- **The YouTube tool is for content you have the right to use** (your own videos, Creative Commons, public domain…). Downloading from YouTube may go against its terms of service; respect them and creators' copyright.
+- **The download tool is for content you have the right to use** (your own videos, Creative Commons, public domain…). Downloading from YouTube, TikTok or Instagram may go against their terms of service; respect them and creators' copyright.
 - **Provided as is, without warranty.** The author isn't liable for account bans, data loss or any other issue arising from its use (see the [license](LICENSE)).
 - "WhatsApp" is a trademark of WhatsApp LLC. It's mentioned only to describe what this tool is compatible with.
 

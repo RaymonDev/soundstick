@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { runFfmpeg, probeMedia } from '../src/media/ffmpeg.js';
 import { parseWebp } from '../src/media/webp.js';
 import { buildSoundSticker } from '../src/media/builder.js';
-import { normalizeYoutubeUrl, parseTimestamp } from '../src/media/youtube.js';
+import { parseTimestamp, parseVideoUrl } from '../src/media/download.js';
 
 test('media pipeline: video with audio -> animated 512x512 WebP + Opus 48kHz + EXIF sound-sha256', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'soundstick-media-'));
@@ -183,18 +183,29 @@ test('media pipeline: animated GIF + separate audio (loop) & >6s video triggers 
   }
 });
 
-test('youtube: only accepts http(s) YouTube links', () => {
-  assert.equal(normalizeYoutubeUrl('https://www.youtube.com/watch?v=abc123'), 'https://www.youtube.com/watch?v=abc123');
-  assert.equal(normalizeYoutubeUrl(' https://youtu.be/abc123 '), 'https://youtu.be/abc123');
-  assert.ok(normalizeYoutubeUrl('https://music.youtube.com/watch?v=abc123'));
-  assert.equal(normalizeYoutubeUrl('https://evil.com/?u=youtube.com'), null);
-  assert.equal(normalizeYoutubeUrl('https://youtube.com.evil.com/watch?v=x'), null);
-  assert.equal(normalizeYoutubeUrl('file:///C:/secret.txt'), null);
-  assert.equal(normalizeYoutubeUrl('--exec calc'), null);
-  assert.equal(normalizeYoutubeUrl('https://user:pass@youtube.com/watch?v=x'), null);
+test('download: only accepts http(s) links to videos on supported sites', () => {
+  const urlOf = (raw) => parseVideoUrl(raw)?.url ?? null;
+  assert.equal(urlOf('https://www.youtube.com/watch?v=abc123'), 'https://www.youtube.com/watch?v=abc123');
+  assert.equal(urlOf(' https://youtu.be/abc123 '), 'https://youtu.be/abc123');
+  assert.ok(urlOf('https://music.youtube.com/watch?v=abc123'));
+  // TikTok e Instagram: sin parámetros de rastreo
+  assert.equal(urlOf('https://tiktok.com/@some.user/video/6742501081818877190?_t=x&_r=1'), 'https://www.tiktok.com/@some.user/video/6742501081818877190');
+  assert.equal(urlOf('https://vm.tiktok.com/ZMabc123/'), 'https://vm.tiktok.com/ZMabc123/');
+  assert.equal(urlOf('https://www.instagram.com/reel/Chunk8-jurw/?igsh=x'), 'https://www.instagram.com/reel/Chunk8-jurw/');
+  assert.equal(parseVideoUrl('https://www.instagram.com/someone/p/aye83DjauH/').site.id, 'instagram');
+  // Perfiles enteros y otros sitios, no
+  assert.equal(urlOf('https://www.tiktok.com/@some.user'), null);
+  assert.equal(urlOf('https://www.instagram.com/someone/'), null);
+  assert.equal(urlOf('https://www.instagram.com/reels/audio/123/'), null);
+  assert.equal(urlOf('https://evil.com/?u=youtube.com'), null);
+  assert.equal(urlOf('https://youtube.com.evil.com/watch?v=x'), null);
+  assert.equal(urlOf('https://tiktok.com.evil.com/@a/video/1'), null);
+  assert.equal(urlOf('file:///C:/secret.txt'), null);
+  assert.equal(urlOf('--exec calc'), null);
+  assert.equal(urlOf('https://user:pass@youtube.com/watch?v=x'), null);
 });
 
-test('youtube: parses optional timestamps', () => {
+test('download: parses optional timestamps', () => {
   assert.equal(parseTimestamp(''), null);
   assert.equal(parseTimestamp('83'), 83);
   assert.equal(parseTimestamp('1:23'), 83);
