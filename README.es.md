@@ -165,7 +165,7 @@ Seguramente ya tienes la app abierta en otra ventana (si usas el lanzador, el na
 <details>
 <summary><b>El sticker pesa demasiado o se ve con poca calidad</b></summary>
 
-WhatsApp limita el peso del sticker. Un tramo más corto o con menos movimiento da más calidad. En **Opciones avanzadas** puedes subir el límite hasta 950 KB, aunque por encima de 500 KB puede fallar en algunos móviles.
+WhatsApp limita el peso del sticker. Un tramo más corto o con menos movimiento da más calidad. En **Calidad** puedes elegir **Máxima** (950 KB), aunque por encima de 500 KB puede fallar en algunos móviles.
 </details>
 
 <details>

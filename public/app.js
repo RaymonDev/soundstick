@@ -242,6 +242,24 @@
     state.fit = v;
     $('frameStage').dataset.fit = v;
   });
+  /** El selector de calidad y el campo de KB (Opciones avanzadas) son el mismo ajuste. */
+  function syncQuality(kb) {
+    $('maxStickerKb').value = kb;
+    setSeg($('qualitySeg'), String(kb));
+    $('qualityNote').classList.toggle('hidden', !(kb > 500));
+  }
+  bindSeg($('qualitySeg'), (v) => {
+    syncQuality(Number(v));
+    postJson('/api/settings', { maxStickerKb: Number(v) }).then(
+      ({ settings }) => applySettings(settings, { toCreator: false }),
+      () => {} // se usa igualmente en este sticker; solo no queda recordado
+    );
+  });
+  $('maxStickerKb').addEventListener('input', () => {
+    const kb = Number($('maxStickerKb').value) || 500;
+    setSeg($('qualitySeg'), String(kb));
+    $('qualityNote').classList.toggle('hidden', !(kb > 500));
+  });
   bindSeg($('syncSeg'), (v) => {
     state.sync = v;
   });
@@ -1913,7 +1931,7 @@
       $('publisher').value = cfg.publisher || '';
       $('emoji').value = cfg.emoji || '🔊';
       $('stereo').checked = Boolean(cfg.stereo);
-      $('maxStickerKb').value = cfg.maxStickerKb || 500;
+      syncQuality(cfg.maxStickerKb || 500);
     }
   }
 

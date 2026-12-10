@@ -1,32 +1,35 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { LIMITS } from '../config.js';
 import { tr } from '../i18n.js';
-import { runFfmpeg, probeMedia, hasEncoder } from './ffmpeg.js';
+import { runFfmpeg, pipeFrames, probeMedia, hasEncoder } from './ffmpeg.js';
+import { createBlockHolder } from './steady.js';
 import { parseWebp, injectExifIntoWebp, buildAnimatedWebpFromStill } from './webp.js';
 
 const STICKER_SIZE = LIMITS.STICKER_SIZE;
-const SHORT_CLIP_SECONDS = 6;
-// libwebp_anim (WebPAnimEncoder) solo guarda lo que cambia entre cuadros: ~3× menos peso
-// que codificar cada cuadro entero con libwebp, así que caben el doble de FPS en 500 KB.
+// libwebp_anim (WebPAnimEncoder) solo guarda lo que cambia entre cuadros; libwebp, cada cuadro entero.
 const VIDEO_ENCODER = 'libwebp_anim';
 const FALLBACK_ENCODER = 'libwebp';
-const DIRECT_ENCODE = Object.freeze({ fps: 20, quality: 55 });
-const FPS_LADDER = Object.freeze([20, 15, 12, 10, 8, 6, 5]);
-const QUALITY_LADDER = Object.freeze([75, 60, 45, 32, 22, 14, 8, 4]);
-// Preferencias en orden: primero fluidez con buena calidad, luego se cede de forma gradual
-const PLAN_TIERS = Object.freeze([
-  { minFps: 15, minQuality: 60 },
-  { minFps: 12, minQuality: 45 },
-  { minFps: 8, minQuality: 32 },
-  { minFps: 0, minQuality: 14 }
+const COMPRESSION_LEVEL = 4; // el 6 gana un 2 % y tarda 20 veces más
+// Fluidez frente a nitidez: se usan los primeros FPS con los que se alcance esa calidad
+const FPS_PLAN = Object.freeze([
+  { fps: 20, minQuality: 50 },
+  { fps: 18, minQuality: 50 },
+  { fps: 15, minQuality: 38 },
+  { fps: 12, minQuality: 24 },
+  { fps: 10, minQuality: 18 },
+  { fps: 8, minQuality: 12 },
+  { fps: 6, minQuality: 5 },
+  { fps: 5, minQuality: 0 }
 ]);
-// Con codificación entre cuadros, el coste crece menos que linealmente con los FPS
+const PROBE_FPS = 12;
+const PROBE_QUALITIES = Object.freeze([12, 30, 55]);
+const GOOD_FIT = 0.96; // con este aprovechamiento del límite ya no compensa seguir afinando
+const MIN_QUALITY = 1;
+const MAX_QUALITY = 88;
+// El coste crece menos que linealmente con los FPS (entre cuadros más seguidos cambia menos)
 const FPS_COST_EXPONENT = 0.8;
-const COMPRESSION_LEVEL = 4;
-const BUDGET_RATIO = 0.94;
-const MAX_FULL_ENCODES = 4;
-const SAMPLE = Object.freeze({ windows: 3, windowSeconds: 2, fps: 12 });
 
 const CROP_ALIGN = Object.freeze({
   center: '(iw-ow)/2:(ih-oh)/2',
@@ -91,14 +94,6 @@ export function buildVisualFilter({
   return parts.join(',');
 }
 
-function sampleWindows(duration, count = SAMPLE.windows, windowSeconds = SAMPLE.windowSeconds) {
-  if (duration <= count * windowSeconds) return [{ start: 0, end: duration }];
-  return Array.from({ length: count }, (_, i) => {
-    const start = ((duration - windowSeconds) * (i + 0.5)) / count;
-    return { start, end: start + windowSeconds };
-  });
-}
-
 async function mapWithConcurrency(items, limit, fn) {
   const results = new Array(items.length);
   let next = 0;
@@ -114,44 +109,17 @@ async function mapWithConcurrency(items, limit, fn) {
   return results;
 }
 
-function planEncoding({ duration, bytesPerFrame, budgetBytes, maxFrames }) {
-  const allowedFps = FPS_LADDER.filter((fps) => fps * duration <= maxFrames);
-  const fpsOptions = allowedFps.length ? allowedFps : [FPS_LADDER[FPS_LADDER.length - 1]];
-  const qualities = QUALITY_LADDER.filter((q) => Number.isFinite(bytesPerFrame[q]));
-  const predict = (fps, q) =>
-    Math.round(bytesPerFrame[q] * SAMPLE.fps * duration * (fps / SAMPLE.fps) ** FPS_COST_EXPONENT);
-
-  for (const { minFps, minQuality } of PLAN_TIERS) {
-    for (const fps of fpsOptions) {
-      if (fps < minFps) break;
-      for (const quality of qualities) {
-        if (quality < minQuality) break;
-        const predictedBytes = predict(fps, quality);
-        if (predictedBytes <= budgetBytes) {
-          return { fps, quality, predictedBytes, fitsBudget: true };
-        }
-      }
-    }
+/** Calidad con la que se llegaría a `bytes`, interpolando entre tamaños medidos (Map calidad → bytes). */
+function qualityForBytes(sizes, bytes) {
+  const points = [...sizes].sort((a, b) => a[0] - b[0]);
+  for (let i = 0; i < points.length; i++) {
+    const [q, size] = points[i];
+    if (size <= bytes) continue;
+    if (i === 0) return q * (bytes / size);
+    const [q0, size0] = points[i - 1];
+    return q0 + ((q - q0) * Math.log(bytes / size0)) / Math.log(size / size0);
   }
-
-  const fps = fpsOptions[fpsOptions.length - 1];
-  for (const quality of qualities) {
-    const predictedBytes = predict(fps, quality);
-    if (predictedBytes <= budgetBytes) {
-      return { fps, quality, predictedBytes, fitsBudget: true };
-    }
-  }
-  const quality = qualities[qualities.length - 1] ?? QUALITY_LADDER[QUALITY_LADDER.length - 1];
-  return { fps, quality, predictedBytes: predict(fps, quality), fitsBudget: false };
-}
-
-function lighterSetting({ fps, quality }) {
-  const lowerQuality = QUALITY_LADDER.find((q) => q < quality);
-  const lowerFps = FPS_LADDER.find((f) => f < fps);
-  if (lowerQuality !== undefined && quality > 32) return { fps, quality: lowerQuality };
-  if (lowerFps !== undefined) return { fps: lowerFps, quality };
-  if (lowerQuality !== undefined) return { fps, quality: lowerQuality };
-  return null;
+  return points[points.length - 1][0];
 }
 
 async function encodeStillImageToAnimatedSticker(
@@ -290,6 +258,7 @@ export async function encodeStickerVisual(
   let effectiveStart = safeStart;
   const tmpLoopSlice = `${outputWebpPath}.slice.mkv`;
   let createdSlice = false;
+  const workDir = fs.mkdtempSync(`${outputWebpPath}.work-`);
 
   try {
     if (loopInput && (safeStart > 0.01 || clipDur < sourceDur - 0.1)) {
@@ -310,104 +279,113 @@ export async function encodeStickerVisual(
 
     const encoder = (await hasEncoder(VIDEO_ENCODER)) ? VIDEO_ENCODER : FALLBACK_ENCODER;
 
-    const encodePass = async (outPath, { fps, quality }) => {
-      const args = [];
-      if (loopInput) args.push('-stream_loop', '-1');
-      if (effectiveStart > 0) args.push('-ss', effectiveStart.toFixed(3));
-      args.push(
+    // Fotogramas ya escalados y con lo quieto congelado, sin pérdida: de aquí salen todas las pruebas
+    const prepareFrames = async (fps) => {
+      const framesPath = path.join(workDir, `frames_${fps}.mkv`);
+      if (fs.existsSync(framesPath)) return framesPath;
+      const decodeArgs = [];
+      if (loopInput) decodeArgs.push('-stream_loop', '-1');
+      if (effectiveStart > 0) decodeArgs.push('-ss', effectiveStart.toFixed(3));
+      decodeArgs.push(
         '-i', effectiveInput,
         '-t', targetDur.toFixed(3),
         '-an',
         '-vf', buildVisualFilter({ fps, fitMode, cropRect, freezeExtraSec }),
-        '-c:v', encoder,
-        '-lossless', '0',
-        '-q:v', String(quality),
-        '-compression_level', String(COMPRESSION_LEVEL),
-        '-loop', '0',
-        outPath
+        '-f', 'rawvideo',
+        '-pix_fmt', 'bgra',
+        'pipe:1'
       );
-      await runFfmpeg(args);
-      return fs.statSync(outPath).size;
+      const encodeArgs = [
+        '-f', 'rawvideo',
+        '-pix_fmt', 'bgra',
+        '-s', `${STICKER_SIZE}x${STICKER_SIZE}`,
+        '-r', String(fps),
+        '-i', 'pipe:0',
+        '-c:v', 'ffv1',
+        framesPath
+      ];
+      await pipeFrames(
+        decodeArgs,
+        encodeArgs,
+        STICKER_SIZE * STICKER_SIZE * 4,
+        createBlockHolder({ width: STICKER_SIZE, height: STICKER_SIZE })
+      );
+      return framesPath;
     };
 
-    let chosen = { fps: DIRECT_ENCODE.fps, quality: DIRECT_ENCODE.quality, bytes: Infinity };
     let encodes = 0;
+    const concurrency = Math.max(1, os.availableParallelism ? os.availableParallelism() : os.cpus().length);
+    const webpPathFor = (fps, quality) => path.join(workDir, `f${fps}q${quality}.webp`);
 
-    // Intento directo rápido para clips cortos (<= 6 s)
-    if (targetDur <= SHORT_CLIP_SECONDS && DIRECT_ENCODE.fps * targetDur <= maxFrames) {
-      encodes++;
-      const bytes = await encodePass(outputWebpPath, DIRECT_ENCODE);
-      chosen = { ...DIRECT_ENCODE, bytes };
-    }
+    /** Codifica con cada calidad y apunta el tamaño real en `sizes`. */
+    const encodeAll = async (fps, qualities, sizes) => {
+      const framesPath = await prepareFrames(fps);
+      const pending = [...new Set(qualities.map((q) => Math.max(MIN_QUALITY, Math.min(MAX_QUALITY, Math.round(q)))))]
+        .filter((q) => !sizes.has(q));
+      await mapWithConcurrency(pending, concurrency, async (quality) => {
+        encodes++;
+        const outPath = webpPathFor(fps, quality);
+        await runFfmpeg([
+          '-r', String(fps),
+          '-i', framesPath,
+          '-c:v', encoder,
+          '-lossless', '0',
+          '-q:v', String(quality),
+          '-compression_level', String(COMPRESSION_LEVEL),
+          '-loop', '0',
+          outPath
+        ]);
+        sizes.set(quality, fs.statSync(outPath).size);
+      });
+    };
 
-    // Si superó el presupuesto o es un clip largo, muestrear costo por cuadro y planificar
-    if (chosen.bytes > maxVisualBytes) {
-      report('visual-sample');
-      const samplePath = `${outputWebpPath}.sample.mkv`;
-      try {
-        const windows = sampleWindows(targetDur)
-          .map(({ start, end }) => `between(t,${start.toFixed(3)},${end.toFixed(3)})`)
-          .join('+');
-        const sampleArgs = [];
-        if (loopInput) sampleArgs.push('-stream_loop', '-1');
-        if (effectiveStart > 0) sampleArgs.push('-ss', effectiveStart.toFixed(3));
-        sampleArgs.push(
-          '-i', effectiveInput,
-          '-t', targetDur.toFixed(3),
-          '-an',
-          '-vf',
-          `${buildVisualFilter({ fps: SAMPLE.fps, fitMode, cropRect, freezeExtraSec })},select='${windows}',setpts=N/(${SAMPLE.fps}*TB)`,
-          '-c:v', 'ffv1',
-          samplePath
-        );
-        await runFfmpeg(sampleArgs);
-
-        const limit = Math.max(1, os.availableParallelism ? os.availableParallelism() : os.cpus().length);
-        const measurements = await mapWithConcurrency(QUALITY_LADDER, limit, async (q) => {
-          const probeWebp = `${outputWebpPath}.q${q}.webp`;
-          try {
-            await runFfmpeg([
-              '-i', samplePath,
-              '-an',
-              '-c:v', encoder,
-              '-lossless', '0',
-              '-q:v', String(q),
-              '-compression_level', String(COMPRESSION_LEVEL),
-              '-loop', '0',
-              probeWebp
-            ]);
-            const buf = fs.readFileSync(probeWebp);
-            const winfo = parseWebp(buf);
-            // libwebp_anim fusiona cuadros idénticos: contar por duración, no por cuadros guardados
-            const sampledFrames = Math.round((winfo?.duration || 0) * SAMPLE.fps) || winfo?.frames || 1;
-            return [q, buf.length / Math.max(1, sampledFrames)];
-          } finally {
-            fs.rmSync(probeWebp, { force: true });
-          }
-        });
-
-        const bytesPerFrame = Object.fromEntries(measurements);
-        let setting = planEncoding({
-          duration: targetDur,
-          bytesPerFrame,
-          budgetBytes: maxVisualBytes * BUDGET_RATIO,
-          maxFrames
-        });
-
-        let attempt = 0;
-        while (setting && encodes < MAX_FULL_ENCODES + 1) {
-          encodes++;
-          attempt++;
-          report('visual-encode', { attempt, fps: setting.fps, quality: setting.quality });
-          const bytes = await encodePass(outputWebpPath, setting);
-          chosen = { ...setting, bytes };
-          if (bytes <= maxVisualBytes) break;
-          setting = lighterSetting(setting);
-        }
-      } finally {
-        fs.rmSync(samplePath, { force: true });
+    /** Busca la calidad más alta que cabe a esos FPS, afinando sobre tamaños reales. null si no cabe ninguna. */
+    const fitQuality = async (fps, sizes) => {
+      for (let round = 0; round < 3; round++) {
+        const fits = [...sizes].filter(([, size]) => size <= maxVisualBytes).map(([q]) => q);
+        const over = [...sizes].filter(([, size]) => size > maxVisualBytes).map(([q]) => q);
+        const low = fits.length ? Math.max(...fits) : MIN_QUALITY - 1;
+        const high = over.length ? Math.min(...over) : MAX_QUALITY + 1;
+        if (high - low <= 1 || sizes.get(low) >= maxVisualBytes * GOOD_FIT) break;
+        const guess = qualityForBytes(sizes, maxVisualBytes);
+        const next = [guess - 2, guess, guess + 2, fits.length ? null : MIN_QUALITY, over.length ? null : MAX_QUALITY]
+          .filter((q) => q !== null)
+          .map(Math.round)
+          .filter((q) => q > low && q < high);
+        await encodeAll(fps, next.length ? next : [Math.round((low + high) / 2)], sizes);
       }
+      const fits = [...sizes].filter(([, size]) => size <= maxVisualBytes).map(([q]) => q);
+      return fits.length ? Math.max(...fits) : null;
+    };
+
+    const allowed = FPS_PLAN.filter(({ fps }) => fps * targetDur <= maxFrames + 0.5);
+    const plan = allowed.length ? allowed : FPS_PLAN.slice(-1);
+
+    // 1) Medir cuánto pesa de verdad este clip a distintas calidades
+    report('visual-sample');
+    const probeFps = plan.find(({ fps }) => fps <= PROBE_FPS)?.fps ?? plan[plan.length - 1].fps;
+    const probeSizes = new Map();
+    await encodeAll(probeFps, PROBE_QUALITIES, probeSizes);
+
+    // 2) Elegir los FPS más altos que conserven una calidad digna
+    const expectedQuality = (fps) => qualityForBytes(probeSizes, maxVisualBytes / (fps / probeFps) ** FPS_COST_EXPONENT);
+    let pick = plan.findIndex(({ fps, minQuality }) => expectedQuality(fps) >= minQuality);
+    if (pick < 0) pick = plan.length - 1;
+
+    // 3) Apurar la calidad a esos FPS; si no cabe, bajar un escalón
+    let chosen = null;
+    for (; pick < plan.length && !chosen; pick++) {
+      const { fps } = plan[pick];
+      const sizes = fps === probeFps ? probeSizes : new Map();
+      const expected = expectedQuality(fps);
+      report('visual-encode', { fps, quality: Math.round(expected) });
+      await encodeAll(fps, [expected * 0.85, expected * 0.95, expected * 1.05, expected * 1.2], sizes);
+      const quality = await fitQuality(fps, sizes);
+      if (quality !== null) chosen = { fps, quality };
     }
+    // Ni lo más ligero cabe: entregar eso y que la interfaz avise
+    if (!chosen) chosen = { fps: plan[plan.length - 1].fps, quality: MIN_QUALITY };
+    fs.copyFileSync(webpPathFor(chosen.fps, chosen.quality), outputWebpPath);
 
     // Inyectar EXIF de WhatsApp (incluye `sound-sha256`, paquete, autor, emojis)
     let finalBuf = fs.readFileSync(outputWebpPath);
@@ -437,6 +415,7 @@ export async function encodeStickerVisual(
       sourceKind: probe.formatName.includes('gif') ? 'gif' : 'video'
     };
   } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
     if (createdSlice) {
       fs.rmSync(tmpLoopSlice, { force: true });
     }

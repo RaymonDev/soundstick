@@ -127,6 +127,11 @@
       'meta.author': 'Author',
       'meta.authorPh': 'Made with SoundStick',
 
+      'quality.title': 'Quality',
+      'quality.hint': 'A bigger size looks sharper and smoother',
+      'quality.safe': 'Compatible · 500 KB',
+      'quality.max': 'Maximum · 950 KB',
+      'quality.note': 'This goes over WhatsApp’s official 500 KB, so it may not play on some phones. Send yourself one first.',
       'adv.title': 'Advanced options',
       'adv.volume': 'Volume',
       'adv.maxKb': 'Max WebP size',
@@ -431,6 +436,11 @@
       'meta.author': 'Autor',
       'meta.authorPh': 'Hecho con SoundStick',
 
+      'quality.title': 'Calidad',
+      'quality.hint': 'Con más peso se ve más nítido y fluido',
+      'quality.safe': 'Compatible · 500 KB',
+      'quality.max': 'Máxima · 950 KB',
+      'quality.note': 'Pasa de los 500 KB oficiales de WhatsApp, así que en algún móvil podría no verse. Envíate uno antes de usarlo.',
       'adv.title': 'Opciones avanzadas',
       'adv.volume': 'Volumen',
       'adv.maxKb': 'Peso máx. del WebP',

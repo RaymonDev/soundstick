@@ -142,9 +142,9 @@ Durante la construcción, el servidor emite eventos de progreso por SSE (`audio`
   - `trim` / `keep`: recorta al largo del audio o deja cada duración como está.
 - **Planificador de calidad y FPS**
   - Reserva ~2 KB para el chunk EXIF dentro del límite (500 KB por defecto, configurable hasta 950 KB).
-  - En clips cortos (≤ 6 s) prueba primero un pase directo a `20 fps, q=55`.
-  - Si no cabe o el clip es largo, extrae hasta 3 ventanas de muestra de 2 s a 12 fps (sin pérdida, en `ffv1`) y mide en paralelo el coste medio por cuadro en 8 niveles de calidad (`75` a `4`). Como la codificación entre cuadros hace que el coste crezca más despacio que los FPS, predice `coste × 12 × duración × (fps / 12)^0.8`.
-  - Después recorre niveles de preferencia (`≥ 15 fps con q ≥ 60` → `≥ 12 fps con q ≥ 45` → `≥ 8 fps con q ≥ 32` → cualquiera con q ≥ 14), se queda con la combinación de más FPS (`20 → 5`) y más calidad que cabe en el presupuesto y en `MAX_FRAMES = 180`, y codifica el clip final.
+  - Decodifica el clip a 512×512 y **congela lo que no se mueve de verdad** ([`steady.js`](src/media/steady.js)): cada bloque de 16×16 se compara con lo último que se mostró ahí y, si la diferencia es imperceptible (ruido de cámara, compresión del video original), se repite tal cual. Esos bloques salen casi gratis y el peso se gasta en lo que se mueve. Con el mismo peso y los mismos FPS, la calidad pasó de `q≈38` a `q≈70` en un clip con cámara fija. Comparar con lo *mostrado*, y no con el cuadro anterior, evita que los cambios lentos se acumulen en fantasmas.
+  - Codifica el clip entero a `≤ 12 fps` y tres calidades en paralelo para saber cuánto pesa de verdad, y estima qué calidad alcanzaría cada velocidad (el coste crece con `fps^0,8`).
+  - Se queda con los FPS más altos (`20 → 5`, dentro de `MAX_FRAMES = 180`) que conservan una calidad digna (`20 fps` exige `q ≥ 50`; `15`, `38`; `12`, `24`…) y afina la calidad sobre tamaños reales hasta llenar al menos el 96 % del límite.
 
 ## Paso 3 · Imágenes fijas convertidas a WebP animado
 
@@ -253,6 +253,7 @@ soundstick/
 │   │   ├── webp.js           # RIFF/WebP, EXIF 0x5741 e imagen fija → WebP animado
 │   │   ├── audio.js          # PCM 48 kHz → Ogg/Opus, ajuste de bitrate y forma de onda
 │   │   ├── sticker.js        # 512×512 (encuadre, sincronía, presupuesto de KB)
+│   │   ├── steady.js         # Congela lo que no se mueve para ahorrar peso
 │   │   └── builder.js        # Orquestador: audio → EXIF → imagen → verificación
 │   ├── whatsapp/
 │   │   ├── protobuf.js       # Parche encode/decode del campo 134 e inspector de cable

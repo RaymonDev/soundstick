@@ -8,6 +8,7 @@ import { runFfmpeg, probeMedia } from '../src/media/ffmpeg.js';
 import { parseWebp } from '../src/media/webp.js';
 import { buildSoundSticker } from '../src/media/builder.js';
 import { parseTimestamp, parseVideoUrl } from '../src/media/download.js';
+import { createBlockHolder } from '../src/media/steady.js';
 
 test('media pipeline: video with audio -> animated 512x512 WebP + Opus 48kHz + EXIF sound-sha256', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'soundstick-media-'));
@@ -180,6 +181,37 @@ test('media pipeline: animated GIF + separate audio (loop) & >6s video triggers 
     assert.equal(planned.verified.exifSoundSha256Match, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('steady: freezes noise but lets real changes through, without drifting', () => {
+  const W = 32;
+  const gray = (v) => Buffer.alloc(W * W * 4, v);
+  const hold = createBlockHolder({ width: W, height: W });
+  hold(gray(100));
+  const noisy = gray(103);
+  hold(noisy);
+  assert.ok(noisy.equals(gray(100)), 'imperceptible noise is frozen');
+  // Cambio pequeño pero nítido en un solo bloque (3×3 píxeles)
+  const detail = gray(101);
+  for (let y = 2; y < 5; y++) for (let x = 2; x < 5; x++) detail[(y * W + x) * 4] = 250;
+  hold(detail);
+  assert.equal(detail[(3 * W + 3) * 4], 250, 'small sharp details are kept');
+  assert.equal(detail[(20 * W + 20) * 4], 100, 'the other blocks stay frozen');
+  // Ni un solo píxel suelto se queda pegado cuando lo que había se va
+  hold(detail);
+  const speck = gray(101);
+  speck[(20 * W + 20) * 4 + 3] = 255;
+  hold(speck);
+  const gone = gray(101);
+  hold(gone);
+  assert.equal(gone[(20 * W + 20) * 4 + 3], 101, 'no stuck pixels');
+  // Un fundido lento no se queda pegado: siempre a menos de ~6 niveles de lo real
+  let last;
+  for (let v = 102; v <= 160; v++) {
+    last = gray(v);
+    hold(last);
+    assert.ok(Math.abs(last[(20 * W + 20) * 4] - v) <= 6);
   }
 });
 

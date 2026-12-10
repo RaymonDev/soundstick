@@ -165,7 +165,7 @@ The app is probably already open in another window (if you used the launcher, th
 <details>
 <summary><b>The sticker is too big or looks low quality</b></summary>
 
-WhatsApp limits sticker size. A shorter segment or one with less motion gives better quality. Under **Advanced options** you can raise the limit up to 950 KB, although above 500 KB it may fail on some phones.
+WhatsApp limits sticker size. A shorter segment or one with less motion gives better quality. Under **Quality** you can choose **Maximum** (950 KB), although above 500 KB it may fail on some phones.
 </details>
 
 <details>

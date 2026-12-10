@@ -1,4 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { tr } from '../i18n.js';
 
@@ -54,6 +56,60 @@ export async function runFfmpeg(args, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   } catch (err) {
     const detail = (err.stderr || err.message || '').trim();
     throw new Error(tr(`FFmpeg falló: ${detail.slice(0, 400)}`, `FFmpeg failed: ${detail.slice(0, 400)}`));
+  }
+}
+
+/**
+ * Decodifica con un FFmpeg (a `rawvideo` por stdout), pasa cada cuadro por `onFrame(buffer)`,
+ * que puede modificarlo, y lo entrega a un segundo FFmpeg por stdin.
+ */
+export async function pipeFrames(decodeArgs, encodeArgs, frameBytes, onFrame, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const base = ['-hide_banner', '-loglevel', 'error', '-y'];
+  const decoder = spawn(FFMPEG_BIN, [...base, ...decodeArgs], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const encoder = spawn(FFMPEG_BIN, [...base, ...encodeArgs], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
+  const killBoth = () => {
+    decoder.kill('SIGKILL');
+    encoder.kill('SIGKILL');
+  };
+  let stderr = '';
+  const exited = (proc) =>
+    new Promise((resolve, reject) => {
+      proc.stderr.on('data', (chunk) => {
+        stderr = (stderr + chunk.toString('utf8')).slice(-4000);
+      });
+      proc.on('error', reject);
+      proc.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`FFmpeg exit ${code}`))));
+    });
+
+  let frame = Buffer.allocUnsafe(frameBytes);
+  let used = 0;
+  const perFrame = new Transform({
+    transform(chunk, _enc, cb) {
+      for (let pos = 0; pos < chunk.length; ) {
+        const n = Math.min(chunk.length - pos, frameBytes - used);
+        chunk.copy(frame, used, pos, pos + n);
+        used += n;
+        pos += n;
+        if (used === frameBytes) {
+          onFrame(frame);
+          this.push(frame);
+          frame = Buffer.allocUnsafe(frameBytes);
+          used = 0;
+        }
+      }
+      cb();
+    }
+  });
+
+  const timer = setTimeout(killBoth, timeoutMs);
+  try {
+    await Promise.all([exited(decoder), exited(encoder), pipeline(decoder.stdout, perFrame, encoder.stdin)]);
+  } catch (err) {
+    killBoth();
+    const detail = (stderr || err.message || '').trim().slice(0, 400);
+    throw new Error(tr(`FFmpeg falló: ${detail}`, `FFmpeg failed: ${detail}`));
+  } finally {
+    clearTimeout(timer);
   }
 }
 
